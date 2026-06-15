@@ -56,25 +56,35 @@ async def lifespan(server: FastMCP):
         logger.info("GA4 client closed")
 
 
-def create_server(property_id: Optional[str] = None) -> FastMCP:
+def create_server(
+    property_id: Optional[str] = None,
+    host: str = "127.0.0.1",
+    port: int = 8000,
+) -> FastMCP:
     """
     Create and configure the MCP server.
-    
+
     Args:
         property_id: Optional default GA4 property ID
-    
+        host: Host to bind for HTTP transports (sse / streamable-http)
+        port: Port to bind for HTTP transports (sse / streamable-http)
+
     Returns:
         Configured FastMCP server
     """
     # Set property ID in environment if provided
     if property_id:
         os.environ["GA4_PROPERTY_ID"] = property_id
-    
+
     # Create MCP server
+    # host/port are set on the FastMCP settings (the recent SDK no longer
+    # accepts them as arguments to server.run()).
     server = FastMCP(
         "GA4",
         dependencies=["google-analytics-data>=0.16.0", "mcp>=1.0.0"],
         lifespan=lifespan,
+        host=host,
+        port=port,
     )
     
     # Register tools
@@ -95,20 +105,20 @@ def main():
     )
     parser.add_argument(
         "--transport",
-        help="Transport to use (stdio or sse)",
-        choices=["stdio", "sse"],
-        default="stdio",
+        help="Transport to use (stdio, sse or streamable-http)",
+        choices=["stdio", "sse", "streamable-http"],
+        default=os.environ.get("MCP_TRANSPORT", "stdio"),
     )
     parser.add_argument(
         "--port",
-        help="Port for SSE transport",
+        help="Port for HTTP transports (sse / streamable-http)",
         type=int,
-        default=8000,
+        default=int(os.environ.get("MCP_PORT", "8000")),
     )
     parser.add_argument(
         "--host",
-        help="Host for SSE transport",
-        default="localhost",
+        help="Host for HTTP transports (sse / streamable-http)",
+        default=os.environ.get("MCP_HOST", "127.0.0.1"),
     )
     parser.add_argument(
         "--debug", 
@@ -124,15 +134,21 @@ def main():
         logger.debug("Debug logging enabled")
     
     # Create server
-    server = create_server(args.property_id)
-    
+    server = create_server(args.property_id, host=args.host, port=args.port)
+
     # Run with appropriate transport
     if args.transport == "stdio":
         logger.info("Starting server with stdio transport")
         server.run(transport="stdio")
-    else:
+    elif args.transport == "sse":
         logger.info(f"Starting server with SSE transport on {args.host}:{args.port}")
-        server.run(transport="sse", host=args.host, port=args.port)
+        server.run(transport="sse")
+    else:
+        logger.info(
+            f"Starting server with Streamable HTTP transport on "
+            f"{args.host}:{args.port} (endpoint: /mcp)"
+        )
+        server.run(transport="streamable-http")
 
 
 if __name__ == "__main__":
